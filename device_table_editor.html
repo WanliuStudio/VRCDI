@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>通用设备表编辑器</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6fa;--panel:#fff;--text:#172033;--muted:#687386;--line:#dce2ec;--accent:#356ae6;--danger:#c83d4d}
+@media(prefers-color-scheme:dark){:root{--bg:#10141d;--panel:#1a2130;--text:#edf2fc;--muted:#a4afc2;--line:#303b4e;--accent:#79a0ff;--danger:#ff7180}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px}
+main{max-width:1000px;margin:auto}.head{display:flex;gap:16px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+h1{font-size:24px;margin:0}.sub{color:var(--muted);margin-top:4px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin:14px 0;box-shadow:0 4px 18px #00000008}
+.toolbar{display:flex;gap:9px;flex-wrap:wrap}button,.filebtn{border:1px solid var(--line);border-radius:9px;padding:9px 13px;background:var(--panel);color:var(--text);font:inherit;cursor:pointer}button.primary{background:var(--accent);color:white;border-color:var(--accent)}button.danger{color:var(--danger)}button:hover,.filebtn:hover{filter:brightness(1.08)}
+.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:650px}th,td{text-align:left;padding:11px 9px;border-bottom:1px solid var(--line)}th{font-size:13px;color:var(--muted);font-weight:650}td input,td select,.field input,.field select{width:100%;min-width:90px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
+td.check{text-align:center}td.check input{width:18px;height:18px;min-width:0;vertical-align:middle}.actions{white-space:nowrap}.actions button{padding:6px 9px}
+.field-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.field label{display:block;font-size:13px;color:var(--muted);margin-bottom:5px}
+.preview{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;white-space:pre-wrap;overflow:auto;max-height:260px;font:13px/1.5 ui-monospace,monospace}
+.note{color:var(--muted);font-size:13px}.status{min-height:22px;color:var(--muted);font-size:13px}
+@media(max-width:600px){
+  body{padding:12px;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+  .head{align-items:flex-start}
+  h1{font-size:21px}
+  .panel{padding:13px;border-radius:13px}
+  .toolbar{width:100%}
+  .toolbar button{flex:1}
+  .table-wrap{overflow:visible}
+  table,tbody,tr,td{display:block;width:100%;min-width:0}
+  thead{display:none}
+  tbody{display:grid;gap:12px}
+  tbody tr{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--bg)}
+  tbody td{border:0;padding:5px 2px}
+  tbody td::before{display:block;font-size:12px;color:var(--muted);margin:0 0 4px}
+  tbody td:nth-child(1)::before{content:"型号 model · 必填"}
+  tbody td:nth-child(2)::before{content:"匹配方式 match · 可选"}
+  tbody td:nth-child(3)::before{content:"产品名称 series · 必填"}
+  tbody td:nth-child(4)::before{content:"验证标注 verified · 可选"}
+  tbody td:nth-child(4){display:flex;align-items:center;gap:8px}
+  tbody td:nth-child(4)::before{margin:0}
+  tbody td:nth-child(5){text-align:right;padding-top:8px}
+  td input,td select{min-height:42px;font-size:16px}
+  .actions button{min-height:38px}
+  .field-grid{grid-template-columns:1fr}
+  .preview{font-size:12px;max-height:220px}
+}
+</style>
+</head>
+<body>
+<main>
+  <div class="head">
+    <div><h1>设备匹配表编辑器</h1><div class="sub">编辑设备型号、匹配方式、系列和验证状态，并导出 JSON。</div></div>
+    <div class="toolbar">
+      <button id="importBtn">导入 JSON</button>
+      <button class="primary" id="exportBtn">导出 JSON</button>
+      <input id="fileInput" type="file" accept=".json,application/json" hidden>
+    </div>
+  </div>
+
+  <section class="panel">
+    <div class="head" style="margin-bottom:10px">
+      <strong>设备条目</strong>
+      <button class="primary" id="addBtn">＋ 添加一行</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:25%">型号（model，必填）</th><th style="width:22%">匹配方式（match，可选）</th><th style="width:27%">产品名称（series，必填）</th><th style="width:14%">验证标注（可选）</th><th>操作</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="note">model、series 必填；match 可选，默认 exact，也可选 prefix。verified 可选，仅作标注，不参与设备名称显示；未勾选时会从导出 JSON 中省略。</p>
+    <div class="status" id="status" role="status"></div>
+  </section>
+
+  <section class="panel">
+    <strong>快速匹配测试</strong>
+    <p class="note">输入设备型号，检查它是否能匹配上方表格中的条目。</p>
+    <div class="field-grid">
+      <div class="field"><label for="testModel">待测试型号</label><input id="testModel" placeholder="例如：PCAM001"></div>
+      <div class="field" style="align-self:end"><button id="testBtn" class="primary">测试匹配</button></div>
+    </div>
+    <div id="testResult" class="status" style="margin-top:10px"></div>
+  </section>
+
+  <section class="panel">
+    <div class="head" style="margin-bottom:10px"><strong>JSON 预览</strong><button id="copyBtn">复制 JSON</button></div>
+    <pre class="preview" id="preview"></pre>
+  </section>
+</main>
+<script>
+const initialData = {
+  devices: []
+};
+let devices = structuredClone(initialData.devices);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function render(){
+  $("rows").innerHTML = devices.map((d,i)=>`
+    <tr>
+      <td><input required aria-label="型号（必填）" data-i="${i}" data-k="model" value="${esc(d.model)}" placeholder="必填，例如 HED-AL00"></td>
+      <td><select aria-label="匹配方式（可选）" data-i="${i}" data-k="match">
+        <option value="exact" ${(!d.match || d.match==="exact")?"selected":""}>exact（默认，完全相等）</option>
+        <option value="prefix" ${d.match==="prefix"?"selected":""}>prefix（前缀匹配）</option>
+      </select></td>
+      <td><input required aria-label="产品名称（必填）" data-i="${i}" data-k="series" value="${esc(d.series)}" placeholder="必填，例如 Reno"></td>
+      <td class="check"><input aria-label="verified 验证标注（可选）" type="checkbox" data-i="${i}" data-k="verified" ${d.verified===true?"checked":""}></td>
+      <td class="actions"><button class="danger" data-delete="${i}">删除</button></td>
+    </tr>`).join("");
+  $("preview").textContent = JSON.stringify({devices},null,2);
+}
+$("rows").addEventListener("input",e=>{
+  const el=e.target;if(!el.dataset.k)return;
+  const i=Number(el.dataset.i),k=el.dataset.k;
+  devices[i][k]=k==="verified"?el.checked:el.value; updatePreview();
+});
+$("rows").addEventListener("change",e=>{
+  const el=e.target;if(!el.dataset.k)return;
+  const i=Number(el.dataset.i),k=el.dataset.k;
+  devices[i][k]=k==="verified"?el.checked:el.value; updatePreview();
+});
+$("rows").addEventListener("click",e=>{
+  if(e.target.dataset.delete!==undefined){
+    devices.splice(Number(e.target.dataset.delete),1);render();setStatus("已删除条目");
+  }
+});
+function normalizedDevices(){
+  return devices.map(d=>{
+    const item={model:d.model,series:d.series};
+    if(d.match && d.match!=="exact") item.match=d.match;
+    if(d.verified===true) item.verified=true;
+    return item;
+  });
+}
+function updatePreview(){$("preview").textContent=JSON.stringify({devices:normalizedDevices()},null,2)}
+function setStatus(s){$("status").textContent=s}
+$("addBtn").onclick=()=>{devices.push({model:"",match:"exact",series:"",verified:false});render();$("rows").lastElementChild?.querySelector("input")?.focus();setStatus("已添加空白条目")};
+$("exportBtn").onclick=()=>{
+  if(!validateRows()) return;
+  const blob=new Blob([JSON.stringify({devices:normalizedDevices()},null,2)],{type:"application/json"});
+  const url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download="device_table.json";a.click();URL.revokeObjectURL(url);setStatus("JSON 已导出");
+};
+$("importBtn").onclick=()=>$("fileInput").click();
+$("fileInput").onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  try{
+    const parsed=JSON.parse(await file.text());
+    if(!parsed||!Array.isArray(parsed.devices))throw new Error("JSON 顶层必须包含 devices 数组");
+    if(!parsed.devices.every(d=>d&&typeof d.model==="string"&&typeof d.series==="string"&&(d.match===undefined||["exact","prefix"].includes(d.match))&&(d.verified===undefined||typeof d.verified==="boolean")))throw new Error("条目字段不符合要求");
+    devices=parsed.devices.map(d=>({model:d.model,series:d.series,match:d.match||"exact",verified:d.verified===true}));render();setStatus(`已导入 ${devices.length} 条设备记录`);
+  }catch(err){alert("导入失败："+err.message)}
+  e.target.value="";
+};
+$("copyBtn").onclick=async()=>{
+  try{await navigator.clipboard.writeText(JSON.stringify({devices:normalizedDevices()},null,2));setStatus("JSON 已复制到剪贴板")}
+  catch{setStatus("复制失败，请手动复制下方预览")}
+};
+function validateRows(){
+  const bad=devices.findIndex(d=>!String(d.model||"").trim()||!String(d.series||"").trim());
+  if(bad!==-1){setStatus(`第 ${bad+1} 行的 model 和 series 都是必填项`);return false;}
+  return true;
+}
+$("testBtn").onclick=()=>{
+  const model=$("testModel").value.trim();
+  if(!model){$("testResult").textContent="请先输入型号";return}
+  const found=devices.find(d=>d.model&&(d.match==="exact"?model===d.model:model.startsWith(d.model)));
+  $("testResult").textContent=found
+    ?`匹配成功：${found.model} → ${found.series}（${found.match}，${found.verified?"已验证":"未验证"}）`
+    :"没有找到匹配条目";
+};
+render();
+</script>
+</body>
+</html>
