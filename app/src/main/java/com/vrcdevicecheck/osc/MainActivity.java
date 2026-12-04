@@ -44,6 +44,8 @@ import com.vrcdevicecheck.osc.media.HeartRateManager;
 import com.vrcdevicecheck.osc.media.MusicInfo;
 import com.vrcdevicecheck.osc.media.NowPlayingRepository;
 import com.vrcdevicecheck.osc.net.LanScanner;
+import com.vrcdevicecheck.osc.net.LocalIp;
+import com.vrcdevicecheck.osc.osc.OscRelay;
 import com.vrcdevicecheck.osc.osc.ReportBuilder;
 import com.vrcdevicecheck.osc.priv.PrivilegeController;
 import com.vrcdevicecheck.osc.priv.RootController;
@@ -59,12 +61,9 @@ import com.vrcdevicecheck.osc.update.UpdateChecker;
 import com.vrcdevicecheck.osc.weather.WeatherInfo;
 import com.vrcdevicecheck.osc.weather.WeatherRepository;
 
-import java.net.Inet4Address;
 import java.net.InetAddress;
-import java.net.NetworkInterface;
 import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.Enumeration;
 import java.util.List;
 import java.util.Set;
 
@@ -122,6 +121,11 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
     private CheckBox checkSendImmediately;
     private CheckBox checkNotificationSound;
     private CheckBox checkHideUnavailable;
+    private CheckBox checkRelayEnabled;
+    private EditText inputRelayPort;
+    private TextView textRelayTarget;
+    private TextView textRelayLocalIp;
+    private TextView textRelayStatus;
     private TextView textLocalIp;
     private TextView textLaunchArg;
     private TextView textPrivilegeMode;
@@ -306,6 +310,11 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
         textLog = findViewById(R.id.text_log);
         textIpModeHint = findViewById(R.id.text_ip_mode_hint);
         textForegroundApp = findViewById(R.id.text_foreground_app);
+        checkRelayEnabled = findViewById(R.id.check_relay_enabled);
+        inputRelayPort = findViewById(R.id.input_relay_port);
+        textRelayTarget = findViewById(R.id.text_relay_target);
+        textRelayLocalIp = findViewById(R.id.text_relay_local_ip);
+        textRelayStatus = findViewById(R.id.text_relay_status);
     }
 
     /** 目标设备下拉菜单：本机IP（127.0.0.1）/ 自定义... */
@@ -621,11 +630,18 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
             if (checkHideUnavailable != null) {
                 checkHideUnavailable.setChecked(settings.isHideUnavailable());
             }
+            if (checkRelayEnabled != null) {
+                checkRelayEnabled.setChecked(settings.isRelayEnabled());
+            }
+            if (inputRelayPort != null) {
+                inputRelayPort.setText(String.valueOf(settings.getRelayPort()));
+            }
         } finally {
             applyingSettings = false;
         }
         updateIpModeUi();
         refreshLaunchArg();
+        refreshRelayUi();
     }
 
     private void attachWatchers() {
@@ -728,6 +744,27 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
             }
         });
 
+        checkRelayEnabled.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                if (!buttonView.isPressed()) return;
+                settings.setRelayEnabled(isChecked);
+                applyRelay();
+            }
+        });
+        inputRelayPort.addTextChangedListener(new SimpleWatcher() {
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (applyingSettings) return;
+                Integer value = parseIntOrNull(s.toString());
+                if (value == null || value < 1024 || value > 65535) return;
+                if (value == settings.getRelayPort()) return;
+                settings.setRelayPort(value);
+                if (settings.isRelayEnabled()) applyRelay();
+                refreshRelayUi();
+            }
+        });
+
         findViewById(R.id.btn_battery).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -788,10 +825,13 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
     // ---------------- 局域网扫描：找 9000 端口的 VRChat ----------------
 
     private boolean scanning;
+    /** 扫描过程中是否已经弹出过第一个结果，避免重复弹窗 */
+    private boolean scanResultShown;
 
     private void scanForVrchat() {
         if (scanning) return;
         scanning = true;
+        scanResultShown = false;
         toast(getString(R.string.scanning_toast));
 
         runInBackground(new Runnable() {
@@ -799,7 +839,24 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
             public void run() {
                 List<String> found;
                 try {
-                    found = LanScanner.scan(MainActivity.this, null);
+                    // 每发现一台就立刻回调：用户不用等整段扫完
+                    found = LanScanner.scan(MainActivity.this, null,
+                            new LanScanner.FoundCallback() {
+                                @Override
+                                public void onFound(final List<String> hosts) {
+                                    if (hosts == null || hosts.isEmpty()) return;
+                                    main.post(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            if (!scanning || scanResultShown) return;
+                                            if (hosts.size() != 1) return;
+                                            // 第一台就命中：直接问要不要连，省掉等待
+                                            scanResultShown = true;
+                                            confirmConnect(hosts.get(0));
+                                        }
+                                    });
+                                }
+                            });
                 } catch (Throwable t) {
                     found = new ArrayList<>();
                 }
@@ -808,6 +865,7 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
                     @Override
                     public void run() {
                         scanning = false;
+                        if (scanResultShown) return;
                         showScanResult(result);
                     }
                 });
@@ -1301,23 +1359,7 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
         runInBackground(new Runnable() {
             @Override
             public void run() {
-                final List<String> ips = new ArrayList<>();
-                try {
-                    Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-                    while (interfaces != null && interfaces.hasMoreElements()) {
-                        NetworkInterface nif = interfaces.nextElement();
-                        Enumeration<InetAddress> addresses = nif.getInetAddresses();
-                        while (addresses.hasMoreElements()) {
-                            InetAddress address = addresses.nextElement();
-                            if (address instanceof Inet4Address && address.isSiteLocalAddress()) {
-                                String host = address.getHostAddress();
-                                if (host != null && !ips.contains(host)) ips.add(host);
-                            }
-                        }
-                    }
-                } catch (Throwable ignored) {
-                    // 取不到就不显示
-                }
+                final List<String> ips = LocalIp.all();
                 main.post(new Runnable() {
                     @Override
                     public void run() {
@@ -1326,6 +1368,7 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
                                 : getString(R.string.local_ip_value,
                                         join(ips, getString(R.string.list_separator))));
                         refreshLaunchArg();
+                        refreshRelayUi();
                     }
                 });
             }
@@ -1342,6 +1385,61 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
         String target = (ip == null || ip.trim().isEmpty())
                 ? getString(R.string.launch_arg_placeholder) : ip.trim();
         textLaunchArg.setText(getString(R.string.launch_arg, target));
+        if (textRelayTarget != null) refreshRelayUi();
+    }
+
+    // ---------------- 其他 OSC 软件接入 ----------------
+
+    /** 刷新转发目标、本机 IP 与运行状态 */
+    private void refreshRelayUi() {
+        if (textRelayTarget == null) return;
+        String ip = settings.getTargetIp();
+        boolean hasTarget = ip != null && !ip.trim().isEmpty();
+        textRelayTarget.setText(hasTarget
+                ? getString(R.string.relay_target_info, ip.trim(), settings.getTargetPort())
+                : getString(R.string.relay_target_unset));
+
+        InetAddress local = LocalIp.primary();
+        String localIp = local == null ? null : local.getHostAddress();
+        if (localIp == null) {
+            textRelayLocalIp.setText(R.string.relay_local_ip_none);
+        } else {
+            textRelayLocalIp.setText(getString(R.string.relay_local_ip_plain,
+                    localIp + ":" + settings.getRelayPort()));
+        }
+
+        OscRelay relay = OscRelay.get();
+        textRelayStatus.setText(relay.isRunning()
+                ? getString(R.string.relay_status_running,
+                        (int) relay.getReceivedCount(), (int) relay.getForwardedCount())
+                : "");
+    }
+
+    /** 开关/端口变化后重启转发；目标 IP 变化时也要跟着走 */
+    private void applyRelay() {
+        OscRelay relay = OscRelay.get();
+        if (!settings.isRelayEnabled()) {
+            relay.stop();
+            refreshRelayUi();
+            return;
+        }
+        relay.start(getApplicationContext(),
+                settings.getRelayPort(),
+                settings.getTargetIp(),
+                settings.getTargetPort(),
+                new OscRelay.Listener() {
+                    @Override
+                    public void onRelayEvent(final boolean ok, final String detail) {
+                        main.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (!ok && detail != null) toast(detail);
+                                refreshRelayUi();
+                            }
+                        });
+                    }
+                });
+        refreshRelayUi();
     }
 
     // ---------------- 系统交互 ----------------
@@ -1438,6 +1536,13 @@ public class MainActivity extends BaseActivity implements ReporterService.Listen
         ReporterService.removeListener(this);
         ShizukuShell.removeResultListener(shizukuListener);
         super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        // 转发只在界面打开时跑，退出界面就停，避免后台悄悄占端口
+        OscRelay.get().stop();
+        super.onDestroy();
     }
 
     @Override

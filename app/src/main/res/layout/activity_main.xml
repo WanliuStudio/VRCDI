@@ -106,6 +106,58 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
+        <!-- ============ 其他 OSC 软件接入 ============ -->
+        <LinearLayout
+            style="@style/Card"
+            android:tag="card">
+
+            <TextView
+                style="@style/CardTitle"
+                android:text="@string/card_relay" />
+
+            <CheckBox
+                android:id="@+id/check_relay_enabled"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/check_relay_enabled"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/text_relay_hint"
+                style="@style/Hint"
+                android:text="@string/hint_relay" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/input_relay_port"
+                    style="@style/Input"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:hint="@string/label_relay_port"
+                    android:importantForAutofill="no"
+                    android:inputType="number"
+                    android:maxLines="1" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/text_relay_target"
+                style="@style/Hint" />
+
+            <TextView
+                android:id="@+id/text_relay_local_ip"
+                style="@style/Hint"
+                android:textIsSelectable="true" />
+
+            <TextView
+                android:id="@+id/text_relay_status"
+                style="@style/Hint" />
+        </LinearLayout>
+
         <!-- ============ 权限通道 ============ -->
         <LinearLayout
             style="@style/Card"

@@ -50,6 +50,9 @@ public class AppSettings {
     private static final String KEY_BATTERY_HINT = "battery_hint_shown";
     /** 后台保活：精确闹钟 + Wi-Fi 锁 + CPU 唤醒锁 */
     private static final String KEY_KEEP_ALIVE = "keep_alive";
+    /** 其他 OSC 软件接入 */
+    private static final String KEY_RELAY_ENABLED = "relay_enabled";
+    private static final String KEY_RELAY_PORT = "relay_port";
     /** 首次启动引导（选语言 + OSC 教学）是否已经走过 */
     private static final String KEY_ONBOARDED = "onboarded";
 
@@ -355,6 +358,26 @@ public class AppSettings {
 
     public void setKeepAlive(boolean enabled) {
         sp.edit().putBoolean(KEY_KEEP_ALIVE, enabled).apply();
+    }
+
+    /** 允许其他 OSC 软件发到本机端口再转发给目标（默认关） */
+    public boolean isRelayEnabled() {
+        return sp.getBoolean(KEY_RELAY_ENABLED, false);
+    }
+
+    public void setRelayEnabled(boolean enabled) {
+        sp.edit().putBoolean(KEY_RELAY_ENABLED, enabled).apply();
+    }
+
+    /** 转发监听端口，默认 9001（避开 VRChat 的 9000） */
+    public int getRelayPort() {
+        int value = sp.getInt(KEY_RELAY_PORT, 9001);
+        return value >= 1024 && value <= 65535 ? value : 9001;
+    }
+
+    public void setRelayPort(int port) {
+        if (port < 1024 || port > 65535) return;
+        sp.edit().putInt(KEY_RELAY_PORT, port).apply();
     }
 
     /** 更新频道：stable（正式版）/ beta（测试版，含预发布） */
