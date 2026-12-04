@@ -182,6 +182,7 @@
     <string name="about_gpu">GPU：%1$s</string>
     <string name="about_api">安卓API版本：API%1$d</string>
     <string name="about_version_value">%1$s (Build %2$d)</string>
+    <string name="about_codename">版本代号：%1$s</string>
 
     <!-- ==================== 设置一级菜单 ==================== -->
     <string name="settings_title">设置</string>
@@ -404,8 +405,8 @@
     <string name="update_download">下载</string>
     <string name="update_require_uninstall_note">注意：当前安装包使用测试签名，而后续 Beta 与正式版统一使用发布私钥签名。安装前需要先卸载 VRCDI，否则系统会提示安装失败。</string>
     <string name="join_us_title">加入我们</string>
-    <string name="join_us_body">即使是正式版也难免有许多bug，为了让开发者知道bug是什么，作者特意创建了Discord服务器和QQ群，加入我们让软件变得更好用。\n\nDiscord：%1$s\nQQ群：%2$s</string>
-    <string name="join_us_body_no_qq">即使是正式版也难免有许多bug，为了让开发者知道bug是什么，作者特意创建了Discord服务器，加入我们让软件变得更好用。\n\nDiscord：%1$s</string>
+    <string name="join_us_body">即使是正式版也难免有许多bug，为了让开发者知道bug是什么，作者特意创建了Discord服务器、Telegram群组和QQ群，加入我们让软件变得更好用。\n\nDiscord：%1$s\nTelegram：%2$s\nQQ群：%3$s</string>
+    <string name="join_us_body_no_qq">即使是正式版也难免有许多bug，为了让开发者知道bug是什么，作者特意创建了Discord服务器和Telegram群组，加入我们让软件变得更好用。\n\nDiscord：%1$s\nTelegram：%2$s</string>
     <string name="update_source_gitee">Gitee（国内）</string>
     <string name="update_source_github">GitHub</string>
     <string name="update_not_checked">还没有检查更新</string>

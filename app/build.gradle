@@ -34,8 +34,11 @@ android {
         // VRChat 移动端最低兼容 API 29（Android 10），本应用与之对齐
         minSdkVersion 29
         targetSdkVersion 30
-        versionCode 451
-        versionName "5.3.0 Beta4"
+        versionCode 461
+        versionName "5.4.0 Canary"
+
+        // 测试版代号：BuildConfig 里可读取，界面「关于」页会显示
+        buildConfigField "String", "BUILD_CODENAME", "\"Salt-Thread\""
 
         // 空字符串表示没有内置凭据，运行时回落到设置页
         buildConfigField "String", "QWEATHER_HOST", "\"${localProperties.getProperty('qweather.host', '')}\""

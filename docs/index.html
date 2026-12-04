@@ -622,11 +622,18 @@
     <p class="lead">遇到问题、想参与测试或反馈建议，欢迎加入社区。</p>
 
     <div class="grid">
-      <div class="card">
+      <div class="card" id="discord-card">
         <span class="tag">Discord</span>
         <h3>Discord 服务器</h3>
         <p>海外网络推荐，测试版发布、实时交流与问题反馈。</p>
         <a class="btn primary" href="https://discord.gg/ayjFK4KwC" target="_blank" rel="noopener">加入 Discord</a>
+      </div>
+
+      <div class="card" id="telegram-card">
+        <span class="tag">Telegram</span>
+        <h3>Telegram 群组</h3>
+        <p>网络更自由，发布通知与日常交流都适合。</p>
+        <a class="btn" href="https://t.me/VRCDI" target="_blank" rel="noopener">加入 Telegram</a>
       </div>
 
       <div class="card" id="qq-card">
@@ -779,9 +786,12 @@
     limits: Array.prototype.slice.call(document.querySelectorAll('.limits p')),
     noticeHero: document.querySelector('.hero .notice'),
     noticeNotes: document.querySelector('#notes .notice'),
-    jH3: document.querySelector('#join .card h3'),
-    jP: document.querySelector('#join .card p'),
-    jBtn: document.querySelector('#join .card a.btn'),
+    jH3: document.querySelector('#discord-card h3'),
+    jP: document.querySelector('#discord-card p'),
+    jBtn: document.querySelector('#discord-card a.btn'),
+    tgH3: document.querySelector('#telegram-card h3'),
+    tgP: document.querySelector('#telegram-card p'),
+    tgBtn: document.querySelector('#telegram-card a.btn'),
     qqCard: document.getElementById('qq-card'),
     advHelp: document.getElementById('adv-help'),
     footer: document.querySelector('footer .row > span')
@@ -801,6 +811,9 @@
     limits: E.limits.map(function (p) { return p.innerHTML; }),
     noticeHero: E.noticeHero.innerHTML, noticeNotes: E.noticeNotes.innerHTML,
     jH3: E.jH3.innerHTML, jP: E.jP.innerHTML, jBtn: E.jBtn.innerHTML,
+    tgH3: E.tgH3 ? E.tgH3.innerHTML : '',
+    tgP: E.tgP ? E.tgP.innerHTML : '',
+    tgBtn: E.tgBtn ? E.tgBtn.innerHTML : '',
     footer: E.footer.innerHTML
   };
 
@@ -845,6 +858,7 @@
       noticeHero: '<strong>Official download:</strong> download only from <strong>this page</strong>, <strong>GitHub Releases</strong> or <strong>Gitee Releases</strong>. Third-party download sites may repackage the APK or lag behind, and their descriptions often do not match the app. Do not install from unknown sources.',
       noticeNotes: '<strong>Note:</strong> since 4.9.0 builds are signed with the release key. Android Developer Verification (ADV) is submitted by phone vendors after developer registration and is not finished yet, so some devices may show unverified developer; you can confirm to continue. Builds up to 4.4.4 Beta were debug-signed - uninstall before installing. Requires Android 10 (API 29)+.',
       jH3: 'Discord server', jP: 'Recommended for international users: beta releases, chat and feedback.', jBtn: 'Join Discord',
+      tgH3: 'Telegram group', tgP: 'Direct updates and daily chat, no extra setup needed.', tgBtn: 'Join Telegram',
       footer: '© 2026 WanliuStudio · MIT License'
     },
 
@@ -888,6 +902,7 @@
       noticeHero: '<strong>公式ダウンロード：</strong><strong>このページ</strong>、<strong>GitHub Releases</strong>、<strong>Gitee リリース</strong>からのみ入手してください。第三者のダウンロードサイトは APK を改変していたり古かったりし、説明も実際の機能と異なることがあります。出所不明の APK はインストールしないでください。',
       noticeNotes: '<strong>注意：</strong>4.9.0 以降はリリース鍵で署名されています。Android 開発者検証（ADV）は各社の開発者登録後にプラットフォームが自動申請する仕組みで、まだ完了していないため「未検証の開発者」と表示される端末があります（確認して続行できます）。4.4.4 Beta 以前は debug 署名のため、インストール前にアンインストールが必要です。Android 10（API 29）以上が必要です。',
       jH3: 'Discord サーバー', jP: '海外ユーザー向け。テスト版の配布、雑談、フィードバック。', jBtn: 'Discord に参加',
+      tgH3: 'Telegram グループ', tgP: '更新情報と日常のやり取りに。アプリのインストールは不要です。', tgBtn: 'Telegram に参加',
       footer: '© 2026 WanliuStudio · MIT License'
     },
 
@@ -931,6 +946,7 @@
       noticeHero: '<strong>Официальная загрузка:</strong> скачивайте только с <strong>этой страницы</strong>, <strong>GitHub Releases</strong> или <strong>Gitee Releases</strong>. Сторонние сайты могут перепаковать APK или отставать по версии, а их описание часто не соответствует приложению. Не устанавливайте APK из неизвестных источников.',
       noticeNotes: '<strong>Примечание:</strong> с 4.9.0 сборки подписываются релизным ключом. Android Developer Verification (ADV) подаётся платформами производителей после регистрации разработчика и пока не завершён, поэтому на части устройств может появиться «непроверенный разработчик» - можно подтвердить и продолжить. Сборки до 4.4.4 Beta подписаны debug-ключом: перед установкой удалите старую версию. Требуется Android 10 (API 29)+.',
       jH3: 'Сервер Discord', jP: 'Рекомендуется зарубежным пользователям: бета-сборки, общение и обратная связь.', jBtn: 'Вступить в Discord',
+      tgH3: 'Группа Telegram', tgP: 'Обновления и повседневное общение, без установки лишнего.', tgBtn: 'Вступить в Telegram',
       footer: '© 2026 WanliuStudio · MIT License'
     },
 
@@ -974,6 +990,7 @@
       noticeHero: '<strong>공식 다운로드:</strong> <strong>이 페이지</strong>, <strong>GitHub Releases</strong>, <strong>Gitee Releases</strong>에서만 받으세요. 제3자 다운로드 사이트는 APK를 변조하거나 구버전일 수 있고 설명이 실제 기능과 다른 경우가 많습니다. 출처가 불분명한 APK는 설치하지 마세요.',
       noticeNotes: '<strong>참고:</strong> 4.9.0부터 릴리스 키로 서명됩니다. Android 개발자 검증(ADV)은 제조사 개발자 등록 후 플랫폼이 자동 제출하는 방식이며 아직 완료되지 않아 일부 기기에서 "미검증 개발자"가 표시될 수 있습니다(확인 후 계속 설치 가능). 4.4.4 Beta 이전은 debug 서명이므로 설치 전에 삭제해야 합니다. Android 10(API 29) 이상 필요.',
       jH3: 'Discord 서버', jP: '해외 사용자 추천. 베타 배포, 대화, 피드백.', jBtn: 'Discord 참여',
+      tgH3: 'Telegram 그룹', tgP: '업데이트 소식과 일상 대화에 적합합니다.', tgBtn: 'Telegram 참여',
       footer: '© 2026 WanliuStudio · MIT License'
     }
   };
@@ -1018,6 +1035,9 @@
     set(E.jH3, s.jH3, true);
     set(E.jP, s.jP, true);
     set(E.jBtn, s.jBtn, true);
+    set(E.tgH3, s.tgH3, true);
+    set(E.tgP, s.tgP, true);
+    set(E.tgBtn, s.tgBtn, true);
     set(E.footer, s.footer, true);
     if (window.vrcdiRefreshChannel) window.vrcdiRefreshChannel();
     try { localStorage.setItem('vrcdi_lang', lang); } catch (e) { }

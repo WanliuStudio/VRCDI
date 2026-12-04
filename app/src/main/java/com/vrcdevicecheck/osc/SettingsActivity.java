@@ -307,7 +307,7 @@ public class SettingsActivity extends BaseActivity {
         sb.append(getString(R.string.about_api, Build.VERSION.SDK_INT));
         device.setText(sb.toString());
 
-        String versionName = "5.3.0 Beta4";
+        String versionName = "5.4.0 Canary";
         int versionCode = 0;
         try {
             android.content.pm.PackageInfo info =
@@ -318,6 +318,18 @@ public class SettingsActivity extends BaseActivity {
             // 取不到就用默认值
         }
         version.setText(getString(R.string.about_version_value, versionName, versionCode));
+
+        // 测试版代号（Canary 版本才有，例如 "Salt-Thread"）
+        TextView codenameView = view.findViewById(R.id.text_about_codename);
+        if (codenameView != null) {
+            String codename = BuildConfig.BUILD_CODENAME;
+            if (codename == null || codename.trim().isEmpty()) {
+                codenameView.setVisibility(View.GONE);
+            } else {
+                codenameView.setText(getString(R.string.about_codename, codename));
+                codenameView.setVisibility(View.VISIBLE);
+            }
+        }
 
         new AlertDialog.Builder(this)
                 .setTitle(getString(R.string.about_title))

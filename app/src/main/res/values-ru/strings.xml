@@ -176,6 +176,7 @@
     <string name="about_gpu">GPU: %1$s</string>
     <string name="about_api">Уровень Android API: API%1$d</string>
     <string name="about_version_value">%1$s (Build %2$d)</string>
+    <string name="about_codename">Кодовое имя: %1$s</string>
 
     <!-- Меню настроек -->
     <string name="settings_title">Настройки</string>
@@ -397,8 +398,8 @@
     <string name="update_download">Скачать</string>
     <string name="update_require_uninstall_note">Примечание: эта сборка использует тестовую подпись, а новые Beta и стабильные версии — релизный ключ. Перед установкой удалите VRCDI, иначе система отклонит обновление.</string>
     <string name="join_us_title">Присоединиться</string>
-    <string name="join_us_body">Даже в стабильных версиях бывают ошибки. Чтобы разработчик понимал, в чём дело, созданы сервер Discord и группа QQ — присоединяйтесь, чтобы сделать приложение лучше.\n\nDiscord: %1$s\nQQ: %2$s</string>
-    <string name="join_us_body_no_qq">Даже в стабильных версиях бывают ошибки. Чтобы разработчик понимал, в чём дело, создан сервер Discord — присоединяйтесь, чтобы сделать приложение лучше.\n\nDiscord: %1$s</string>
+    <string name="join_us_body">Даже в стабильных версиях бывают ошибки. Чтобы разработчик понимал, в чём дело, созданы сервер Discord, группа Telegram и группа QQ — присоединяйтесь, чтобы сделать приложение лучше.\n\nDiscord: %1$s\nTelegram: %2$s\nQQ: %3$s</string>
+    <string name="join_us_body_no_qq">Даже в стабильных версиях бывают ошибки. Чтобы разработчик понимал, в чём дело, созданы сервер Discord и группа Telegram — присоединяйтесь, чтобы сделать приложение лучше.\n\nDiscord: %1$s\nTelegram: %2$s</string>
     <string name="update_source_gitee">Gitee (Китай)</string>
     <string name="update_source_github">GitHub</string>
     <string name="update_not_checked">Ещё не проверялось</string>

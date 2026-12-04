@@ -7,7 +7,7 @@
 VRCDI 是一个纯 Java 的 Android 小工具：通过 **Shizuku**（或 Root，或完全无特权）读取设备的 CPU / GPU / 内存 / 电量等信息，按你勾选的字段拼成多行文本，用 **UDP OSC** 的 `/chatbox/input` 发送给 VRChat，显示在聊天框（Chatbox）里。
 
 - 包名：`com.vrcdevicecheck.osc`
-- 当前版本：`5.3.0 Beta4 (Build 451)`
+- 当前版本：`5.4.0 Canary (Build 461)`，测试版代号 **Salt-Thread**
 - 签名：从 **4.9.0 Release** 起，Beta 与正式版统一使用发布私钥签名；4.4.4 Beta 及更早的安装包仍是 debug 签名，升级时需要先卸载（应用数据会清空）。
 - 最低系统：Android 10（API 29）
 - 语言：Java 8；唯一的第三方依赖是 Shizuku
@@ -318,10 +318,17 @@ OPPO / vivo / 小米 / 荣耀 会对未完成开发者验证（ADV）的侧载�
 
 ---
 
+## 加入我们
+
+- Discord：https://discord.gg/ayjFK4KwC
+- Telegram：https://t.me/VRCDI
+- QQ 群：1134428559
+
 ## 作者
 
 - WanliuStudio
 - 海盗船长暗金（SkipTopic）
+- oscar-ikun（设备表编辑器）
 - Qwen 3.8 Pro
 - DeepSeek-V4.1-Flash
 

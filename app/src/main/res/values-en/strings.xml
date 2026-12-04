@@ -182,6 +182,7 @@
     <string name="about_gpu">GPU: %1$s</string>
     <string name="about_api">Android API level: API%1$d</string>
     <string name="about_version_value">%1$s (Build %2$d)</string>
+    <string name="about_codename">Codename: %1$s</string>
 
     <!-- ==================== Settings menu ==================== -->
     <string name="settings_title">Settings</string>
@@ -404,8 +405,8 @@
     <string name="update_download">Download</string>
     <string name="update_require_uninstall_note">Note: this build uses the test signature while newer Beta and stable builds use the release key. Uninstall VRCDI before installing, or the system will reject the update.</string>
     <string name="join_us_title">Join us</string>
-    <string name="join_us_body">Bugs can happen even in stable releases. To help the developer understand them, we created a Discord server and a QQ group - join us to make the app better.\n\nDiscord: %1$s\nQQ group: %2$s</string>
-    <string name="join_us_body_no_qq">Bugs can happen even in stable releases. To help the developer understand them, we created a Discord server - join us to make the app better.\n\nDiscord: %1$s</string>
+    <string name="join_us_body">Bugs can happen even in stable releases. To help the developer understand them, we created a Discord server, a Telegram group and a QQ group - join us to make the app better.\n\nDiscord: %1$s\nTelegram: %2$s\nQQ group: %3$s</string>
+    <string name="join_us_body_no_qq">Bugs can happen even in stable releases. To help the developer understand them, we created a Discord server and a Telegram group - join us to make the app better.\n\nDiscord: %1$s\nTelegram: %2$s</string>
     <string name="update_source_gitee">Gitee (China)</string>
     <string name="update_source_github">GitHub</string>
     <string name="update_not_checked">Not checked yet</string>

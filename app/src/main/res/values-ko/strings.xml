@@ -183,6 +183,7 @@
     <string name="about_gpu">GPU: %1$s</string>
     <string name="about_api">Android API 레벨: API%1$d</string>
     <string name="about_version_value">%1$s (Build %2$d)</string>
+    <string name="about_codename">코드명: %1$s</string>
 
     <!-- ==================== 설정 1단계 메뉴 ==================== -->
     <string name="settings_title">설정</string>
@@ -405,8 +406,8 @@
     <string name="update_download">다운로드</string>
     <string name="update_require_uninstall_note">참고: 이 빌드는 테스트 서명을 사용하고 이후 Beta와 정식판은 릴리스 키로 서명됩니다. 설치 전에 VRCDI를 삭제하지 않으면 실패합니다.</string>
     <string name="join_us_title">참여하기</string>
-    <string name="join_us_body">정식판에서도 버그는 생깁니다. 개발자가 원인을 알 수 있도록 Discord 서버와 QQ 그룹을 만들었습니다. 참여해서 앱을 더 좋게 만들어 주세요.\n\nDiscord: %1$s\nQQ 그룹: %2$s</string>
-    <string name="join_us_body_no_qq">정식판에서도 버그는 생깁니다. 개발자가 원인을 알 수 있도록 Discord 서버를 만들었습니다. 참여해서 앱을 더 좋게 만들어 주세요.\n\nDiscord: %1$s</string>
+    <string name="join_us_body">정식판에서도 버그는 생깁니다. 개발자가 원인을 알 수 있도록 Discord 서버, Telegram 그룹, QQ 그룹을 만들었습니다. 참여해서 앱을 더 좋게 만들어 주세요.\n\nDiscord: %1$s\nTelegram: %2$s\nQQ 그룹: %3$s</string>
+    <string name="join_us_body_no_qq">정식판에서도 버그는 생깁니다. 개발자가 원인을 알 수 있도록 Discord 서버와 Telegram 그룹을 만들었습니다. 참여해서 앱을 더 좋게 만들어 주세요.\n\nDiscord: %1$s\nTelegram: %2$s</string>
     <string name="update_source_gitee">Gitee(중국)</string>
     <string name="update_source_github">GitHub</string>
     <string name="update_not_checked">아직 확인하지 않음</string>
