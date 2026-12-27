@@ -421,6 +421,8 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
         TranslateLog.i("Svc", "doForward start wavBytes=" + wav.length + " target=" + ip + ":" + port
                 + " asr=" + asrProvider.id + " mt=" + mtProvider.id + " mtModel=" + mtModel
                 + " mode=" + mode + " multi=" + settings.getMultiLangs()
+                + " think=" + (settings.isThinkingEnabled() ? settings.getThinkingEffort() : "off")
+                + " prompt=" + (settings.getForwardPrompt().isEmpty() ? "default" : "custom")
                 + " quotaUsed=" + settings.getUsedToday()
                 + "/" + settings.getDailyLimit());
         long tStart = SystemClock.uptimeMillis();
@@ -866,8 +868,12 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
     private String translateWithFallback(TranslateProvider primary, String base, String model,
                                          String key, String src, String srcCode, String dstCode,
                                          boolean forward) throws DeepSeekClient.ApiException {
+        boolean thinking = settings.isThinkingEnabled();
+        String effort = settings.getThinkingEffort();
+        String prompt = forward ? settings.getForwardPrompt() : settings.getReversePrompt();
         try {
-            return DeepSeekClient.translate(primary, base, model, key, src, srcCode, dstCode, forward);
+            return DeepSeekClient.translate(primary, base, model, key, src, srcCode, dstCode, forward,
+                    thinking, effort, prompt);
         } catch (DeepSeekClient.ApiException e) {
             if (!canFallbackMt(primary)) throw e;
             TranslateProvider fb = TranslateProvider.findMt(TranslateProvider.FALLBACK_MT_ID);
@@ -875,7 +881,7 @@ public class TranslateService extends Service implements OverlayMicBall.Callback
                     + " failed kind=" + DeepSeekClient.kindName(e.kind) + " http=" + e.httpCode
                     + " detail=" + e.detail + " -> " + fb.id);
             return DeepSeekClient.translate(fb, settings.effectiveBaseUrl(fb), settings.effectiveModel(fb),
-                    settings.getKeyFor(fb), src, srcCode, dstCode, forward);
+                    settings.getKeyFor(fb), src, srcCode, dstCode, forward, thinking, effort, prompt);
         }
     }
 

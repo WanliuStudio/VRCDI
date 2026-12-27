@@ -132,6 +132,14 @@ public final class TranslateProvider {
                     "https://api.openai.com/v1", "gpt-4o-mini", false, true),
             req("gemini_mt", "gemini", "Google Gemini", PROTO_OPENAI_CHAT,
                     "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash", false, true),
+            req("antdigital_mt", "antdigital", "蚂蚁数科 MaaS（蚂蚁大模型平台）", PROTO_OPENAI_CHAT,
+                    "https://maas-api.antdigital.com/v1", "deepseek-v4.1-flash-1214", false, true),
+            req("scnet_mt", "scnet", "国家超算互联网（SCNet）", PROTO_OPENAI_CHAT,
+                    "https://api.scnet.cn/api/llm/v1", "DeepSeek-V4.1-Flash-1017", false, true),
+            req("opencode_mt", "opencode", "OpenCode Go（订阅套餐 API）", PROTO_OPENAI_CHAT,
+                    "https://opencode.ai/inference/go/openai/v1", "deepseek-v4.1-flash", false, true),
+            req("minimax_mt", "minimax", "MiniMax（MiniMax 开放平台）", PROTO_OPENAI_CHAT,
+                    "https://api.minimaxi.com/v1", "MiniMax-M4-Highspeed", false, true),
             new TranslateProvider("deepl_mt", "deepl", "DeepL", PROTO_DEEPL,
                     "https://api.deepl.com", "", false, false, false, false, false, 0, 0),
             new TranslateProvider("azure_mt", "azure_translator", "微软 Azure 翻译（F0 免费）",
@@ -147,6 +155,14 @@ public final class TranslateProvider {
 
     public static final TranslateProvider DEFAULT_ASR = ASR[0];
     public static final TranslateProvider DEFAULT_MT = MT[0];
+
+    /**
+     * 是否是 AI 对话类服务商（OpenAI Chat Completions 协议），界面上会显示「思考模式」开关。
+     * 具体发什么思考字段、支持哪些档位由 ThinkingAdapter 按平台 + 模型名适配；非对话类（DeepL/免费接口/百度等）不显示。
+     */
+    public boolean supportsThinking() {
+        return protocol == PROTO_OPENAI_CHAT;
+    }
 
     /** 备用方案固定使用的服务商（DeepSeek） */
     public static final String FALLBACK_ASR_ID = "deepseek_asr";

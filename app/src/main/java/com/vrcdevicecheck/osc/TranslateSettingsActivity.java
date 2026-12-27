@@ -33,6 +33,7 @@ import android.widget.Toast;
 
 import com.vrcdevicecheck.osc.theme.ThemeManager;
 import com.vrcdevicecheck.osc.translate.DeepSeekClient;
+import com.vrcdevicecheck.osc.translate.ModelCatalog;
 import com.vrcdevicecheck.osc.translate.TranslateErrors;
 import com.vrcdevicecheck.osc.translate.TranslateLog;
 import com.vrcdevicecheck.osc.translate.TranslateProvider;
@@ -558,6 +559,18 @@ public class TranslateSettingsActivity extends BaseActivity {
         root.addView(logView, topMargin(6));
         refreshLogView();
 
+        // ---- 自定义提示词入口（放到最里面，点进单独页面编辑，避免误触） ----
+        Button promptEntry = new Button(this);
+        promptEntry.setText(R.string.translate_prompt_entry);
+        promptEntry.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                saveAllPanels();
+                startActivity(new Intent(TranslateSettingsActivity.this, PromptSettingsActivity.class));
+            }
+        });
+        root.addView(promptEntry, topMargin(20));
+
         setContentView(scroll);
     }
 
@@ -674,14 +687,25 @@ public class TranslateSettingsActivity extends BaseActivity {
         final TranslateProvider[] providers;
         Spinner spinner;
         EditText keyInput;
+        Spinner modelSpinner;
+        Button refreshModelsButton;
         EditText modelInput;
-        EditText baseInput;
+        TextView modelStatus;
         TextView modelLabel;
+        EditText baseInput;
         TextView baseLabel;
         TextView testStatus;
+        String[] modelOptions = new String[0];
+        int modelSpinnerLastPos = -1;
+        boolean fetchingModels;
         CheckBox showKey;
         Button saveButton;
         Button testButton;
+        // 思考模式（只有翻译面板、且当前服务商支持时显示）
+        CheckBox thinkingSwitch;
+        TextView thinkingNote;
+        LinearLayout thinkingRow;
+        Spinner thinkingEffortSpinner;
         String currentId;
         boolean testing;
         boolean suppress;
@@ -764,18 +788,56 @@ public class TranslateSettingsActivity extends BaseActivity {
         });
         root.addView(panel.showKey);
 
-        // 模型（不需要模型的服务商隐藏）
+        // 模型：下拉选择（内置常用清单，点「刷新列表」拉服务商 /models 覆盖），末尾「自定义模型…」才需要手输
         panel.modelLabel = new TextView(this);
         panel.modelLabel.setTextSize(12f);
         panel.modelLabel.setTextColor(getColor(R.color.text_primary));
         panel.modelLabel.setText(R.string.translate_model_label);
         root.addView(panel.modelLabel, topMargin(4));
 
+        LinearLayout modelRow = new LinearLayout(this);
+        modelRow.setOrientation(LinearLayout.HORIZONTAL);
+        modelRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        panel.modelSpinner = new Spinner(this);
+        modelRow.addView(panel.modelSpinner, weightWrap(1f));
+
+        panel.refreshModelsButton = new Button(this);
+        panel.refreshModelsButton.setText(R.string.translate_model_refresh);
+        panel.refreshModelsButton.setTextSize(11f);
+        panel.refreshModelsButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                refreshModelList(panel);
+            }
+        });
+        modelRow.addView(panel.refreshModelsButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(modelRow, topMargin(2));
+
+        panel.modelSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (panel.suppress) return;
+                if (position == panel.modelSpinnerLastPos) return;
+                panel.modelSpinnerLastPos = position;
+                onModelSelected(panel, position);
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+
         panel.modelInput = new EditText(this);
         panel.modelInput.setSingleLine(true);
-        panel.modelInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        panel.modelInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         panel.modelInput.setTextSize(13f);
         root.addView(panel.modelInput, matchWrap());
+
+        panel.modelStatus = new TextView(this);
+        panel.modelStatus.setTextSize(11f);
+        panel.modelStatus.setTextColor(getColor(R.color.text_secondary));
+        root.addView(panel.modelStatus, topMargin(2));
 
         // Base URL（只有自定义服务商显示）
         panel.baseLabel = new TextView(this);
@@ -790,6 +852,71 @@ public class TranslateSettingsActivity extends BaseActivity {
         panel.baseInput.setTextSize(13f);
         panel.baseInput.setHint(R.string.translate_base_hint);
         root.addView(panel.baseInput, matchWrap());
+
+        // 思考模式（只在翻译（MT）面板出现；当前服务商不支持时隐藏）
+        if (!asr) {
+            panel.thinkingSwitch = new CheckBox(this);
+            panel.thinkingSwitch.setText(R.string.translate_thinking_switch);
+            panel.thinkingSwitch.setTextSize(13f);
+            panel.thinkingSwitch.setChecked(ts.isThinkingEnabled());
+            panel.thinkingSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                    if (panel.suppress) return;
+                    ts.setThinkingEnabled(isChecked);
+                    updateThinkingUi(panel);
+                    TranslateService.onSettingsChanged();
+                }
+            });
+            root.addView(panel.thinkingSwitch, topMargin(6));
+
+            panel.thinkingNote = new TextView(this);
+            panel.thinkingNote.setTextSize(11f);
+            panel.thinkingNote.setTextColor(getColor(R.color.text_secondary));
+            panel.thinkingNote.setLineSpacing(dp(2), 1f);
+            panel.thinkingNote.setText(R.string.translate_thinking_note);
+            root.addView(panel.thinkingNote, topMargin(2));
+
+            panel.thinkingRow = new LinearLayout(this);
+            panel.thinkingRow.setOrientation(LinearLayout.HORIZONTAL);
+            panel.thinkingRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            TextView effortLabel = new TextView(this);
+            effortLabel.setTextSize(12f);
+            effortLabel.setTextColor(getColor(R.color.text_primary));
+            effortLabel.setText(R.string.translate_thinking_effort_label);
+            panel.thinkingRow.addView(effortLabel, weightWrap(1f));
+
+            panel.thinkingEffortSpinner = new Spinner(this);
+            int[] effortLabels = {R.string.translate_thinking_low, R.string.translate_thinking_medium,
+                    R.string.translate_thinking_high, R.string.translate_thinking_max};
+            String[] effortNames = new String[effortLabels.length];
+            int selectedEffort = 0;
+            String currentEffort = ts.getThinkingEffort();
+            for (int i = 0; i < effortLabels.length; i++) {
+                effortNames[i] = getString(effortLabels[i]);
+                if (TranslateSettings.THINKING_EFFORTS[i].equals(currentEffort)) selectedEffort = i;
+            }
+            ArrayAdapter<String> effortAdapter = new ArrayAdapter<String>(this,
+                    android.R.layout.simple_spinner_item, effortNames);
+            effortAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            panel.thinkingEffortSpinner.setAdapter(effortAdapter);
+            panel.thinkingEffortSpinner.setSelection(selectedEffort, false);
+            panel.thinkingEffortSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                @Override
+                public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                    if (panel.suppress) return;
+                    if (position < 0 || position >= TranslateSettings.THINKING_EFFORTS.length) return;
+                    ts.setThinkingEffort(TranslateSettings.THINKING_EFFORTS[position]);
+                    TranslateService.onSettingsChanged();
+                }
+
+                @Override
+                public void onNothingSelected(AdapterView<?> parent) {
+                }
+            });
+            panel.thinkingRow.addView(panel.thinkingEffortSpinner, weightWrap(1f));
+            root.addView(panel.thinkingRow, topMargin(2));
+        }
 
         // 保存 / 测试
         LinearLayout btnRow = new LinearLayout(this);
@@ -870,20 +997,172 @@ public class TranslateSettingsActivity extends BaseActivity {
         panel.keyInput.setVisibility(p.keyHidden ? View.GONE : View.VISIBLE);
         panel.showKey.setVisibility(p.keyHidden ? View.GONE : View.VISIBLE);
         if (p.keyHidden) panel.showKey.setChecked(false);
-        panel.modelInput.setText(ts.getModelOverride(p.id));
-        if (p.modelHintRes != 0) {
-            panel.modelInput.setHint(p.modelHintRes);
-        } else if (p.model.isEmpty()) {
-            panel.modelInput.setHint(R.string.translate_model_required_hint);
-        } else {
-            panel.modelInput.setHint(getString(R.string.translate_model_hint, p.model));
-        }
+        boolean plainModelInput = p.usesModel && p.modelHintRes != 0; // 例如 Azure 语音识别这个字段填识别语言
+        boolean pickerModel = p.usesModel && !plainModelInput;
         panel.modelLabel.setVisibility(p.usesModel ? View.VISIBLE : View.GONE);
-        panel.modelInput.setVisibility(p.usesModel ? View.VISIBLE : View.GONE);
+        panel.modelSpinner.setVisibility(pickerModel ? View.VISIBLE : View.GONE);
+        panel.refreshModelsButton.setVisibility(pickerModel ? View.VISIBLE : View.GONE);
+        panel.modelStatus.setVisibility(View.GONE);
+        panel.modelStatus.setText("");
+        panel.modelInput.setVisibility(View.GONE);
+        if (plainModelInput) {
+            panel.modelInput.setVisibility(View.VISIBLE);
+            panel.modelInput.setHint(p.modelHintRes);
+            panel.modelInput.setText(ts.getModelOverride(p.id));
+        } else if (pickerModel) {
+            populateModelSpinner(panel, ts.effectiveModel(p));
+        }
         panel.baseLabel.setVisibility(p.custom ? View.VISIBLE : View.GONE);
         panel.baseInput.setVisibility(p.custom ? View.VISIBLE : View.GONE);
         panel.baseInput.setText(p.custom ? ts.getBaseUrlOverride(p.id) : "");
+        if (!panel.asr && panel.thinkingSwitch != null) {
+            panel.thinkingSwitch.setChecked(ts.isThinkingEnabled());
+            String effort = ts.getThinkingEffort();
+            int effortIndex = 0;
+            for (int i = 0; i < TranslateSettings.THINKING_EFFORTS.length; i++) {
+                if (TranslateSettings.THINKING_EFFORTS[i].equals(effort)) effortIndex = i;
+            }
+            panel.thinkingEffortSpinner.setSelection(effortIndex, false);
+        }
         panel.suppress = false;
+        if (!panel.asr) updateThinkingUi(panel);
+    }
+
+    /** 思考模式控件只在「翻译服务商支持思考」时出现；档位只在开关打开时出现 */
+    private void updateThinkingUi(ProviderPanel panel) {
+        if (panel == null || panel.asr || panel.thinkingSwitch == null) return;
+        boolean supported = panel.current().supportsThinking();
+        boolean on = supported && ts.isThinkingEnabled();
+        panel.thinkingSwitch.setVisibility(supported ? View.VISIBLE : View.GONE);
+        panel.thinkingNote.setVisibility(supported ? View.VISIBLE : View.GONE);
+        panel.thinkingRow.setVisibility(on ? View.VISIBLE : View.GONE);
+    }
+
+    /** 用「内置/缓存列表 + 自定义…」填充模型下拉；current 不在列表里时自动选中「自定义」并显示输入框 */
+    private void populateModelSpinner(ProviderPanel panel, String current) {
+        TranslateProvider p = panel.current();
+        List<String> opts = ModelCatalog.options(p.id, p.model, ts.getCachedModels(p.id), current);
+        panel.modelOptions = opts.toArray(new String[0]);
+        String[] labels = new String[panel.modelOptions.length + 1];
+        int selected = panel.modelOptions.length; // 默认落在“自定义”
+        for (int i = 0; i < panel.modelOptions.length; i++) {
+            labels[i] = panel.modelOptions[i];
+            if (panel.modelOptions[i].equals(current)) selected = i;
+        }
+        labels[panel.modelOptions.length] = getString(R.string.translate_model_custom);
+        boolean wasSuppress = panel.suppress;
+        panel.suppress = true;
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        panel.modelSpinner.setAdapter(adapter);
+        panel.modelSpinner.setSelection(selected, false);
+        panel.modelSpinnerLastPos = selected;
+        boolean custom = selected == panel.modelOptions.length;
+        panel.modelInput.setVisibility(custom ? View.VISIBLE : View.GONE);
+        if (custom) {
+            panel.modelInput.setHint(p.model.isEmpty()
+                    ? R.string.translate_model_required_hint : R.string.translate_model_custom_hint);
+            panel.modelInput.setText(current == null ? "" : current);
+        } else {
+            panel.modelInput.setText("");
+        }
+        panel.suppress = wasSuppress;
+    }
+
+    /** 下拉选了某一项：选的是模型就直接存下来；选“自定义…”才露出手输框 */
+    private void onModelSelected(ProviderPanel panel, int position) {
+        TranslateProvider p = panel.current();
+        if (position == panel.modelOptions.length) {
+            panel.modelInput.setVisibility(View.VISIBLE);
+            panel.modelInput.setHint(p.model.isEmpty()
+                    ? R.string.translate_model_required_hint : R.string.translate_model_custom_hint);
+            panel.modelInput.setText(ts.getModelOverride(p.id));
+            panel.modelInput.requestFocus();
+        } else if (position >= 0 && position < panel.modelOptions.length) {
+            panel.modelInput.setVisibility(View.GONE);
+            ts.setModelOverride(p.id, panel.modelOptions[position]);
+            TranslateService.onSettingsChanged();
+        }
+    }
+
+    /** 面板当前生效的模型值（手输框 / 下拉选项 / 已存值） */
+    private String currentModelValue(ProviderPanel panel) {
+        TranslateProvider p = panel.current();
+        if (p.modelHintRes != 0) return textOf(panel.modelInput);
+        if (panel.modelSpinner != null && panel.modelOptions != null
+                && panel.modelSpinner.getSelectedItemPosition() == panel.modelOptions.length) {
+            return textOf(panel.modelInput);
+        }
+        int pos = panel.modelSpinner == null ? -1 : panel.modelSpinner.getSelectedItemPosition();
+        if (panel.modelOptions != null && pos >= 0 && pos < panel.modelOptions.length) {
+            return panel.modelOptions[pos];
+        }
+        return ts.getModelOverride(p.id);
+    }
+
+    /** 点「刷新列表」：用当前 Key/Base URL 拉服务商 /models，成功后缓存并重填下拉 */
+    private void refreshModelList(final ProviderPanel panel) {
+        final TranslateProvider p = panel.current();
+        if (panel.fetchingModels) return;
+        persistPanel(panel);
+        final String base = ts.effectiveBaseUrl(p);
+        final String key = ts.getKeyFor(p);
+        if (!p.keyOptional && key.isEmpty()) {
+            panel.modelStatus.setVisibility(View.VISIBLE);
+            panel.modelStatus.setTextColor(getColor(R.color.err));
+            panel.modelStatus.setText(R.string.translate_err_no_key);
+            return;
+        }
+        if (!p.custom && base.isEmpty()) {
+            panel.modelStatus.setVisibility(View.VISIBLE);
+            panel.modelStatus.setTextColor(getColor(R.color.err));
+            panel.modelStatus.setText(R.string.translate_err_provider_incomplete);
+            return;
+        }
+        panel.fetchingModels = true;
+        panel.refreshModelsButton.setEnabled(false);
+        panel.modelStatus.setVisibility(View.VISIBLE);
+        panel.modelStatus.setTextColor(getColor(R.color.text_secondary));
+        panel.modelStatus.setText(R.string.translate_models_fetching);
+        TranslateLog.i("UI", "fetch models start provider=" + p.id + " base=" + base);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                List<String> list = null;
+                String err = null;
+                try {
+                    list = DeepSeekClient.listModels(p, base, key);
+                } catch (DeepSeekClient.ApiException e) {
+                    err = TranslateErrors.apiError(TranslateSettingsActivity.this, e);
+                } catch (Throwable t) {
+                    err = getString(R.string.translate_err_unknown, t.getClass().getSimpleName());
+                }
+                final List<String> fList = list;
+                final String fErr = err;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        panel.fetchingModels = false;
+                        panel.refreshModelsButton.setEnabled(true);
+                        if (panel.current() != p) return;
+                        if (fList != null && !fList.isEmpty()) {
+                            ts.setCachedModels(p.id, fList);
+                            populateModelSpinner(panel, ts.effectiveModel(p));
+                            panel.modelStatus.setTextColor(getColor(R.color.ok));
+                            panel.modelStatus.setText(getString(R.string.translate_models_fetched, fList.size()));
+                            TranslateLog.i("UI", "fetch models ok provider=" + p.id + " count=" + fList.size());
+                        } else {
+                            panel.modelStatus.setTextColor(getColor(R.color.err));
+                            panel.modelStatus.setText(getString(R.string.translate_models_fetch_failed,
+                                    fErr == null ? getString(R.string.translate_err_unknown, "") : fErr));
+                            TranslateLog.w("UI", "fetch models failed provider=" + p.id + " err=" + fErr);
+                        }
+                    }
+                });
+            }
+        }, "vrcdi-models").start();
     }
 
     private void persistPanel(ProviderPanel panel) {
@@ -892,7 +1171,7 @@ public class TranslateSettingsActivity extends BaseActivity {
         String key = textOf(panel.keyInput);
         ts.setKey(p.keyId, key);
         panel.keyInput.setText(key);
-        if (p.usesModel) ts.setModelOverride(p.id, textOf(panel.modelInput));
+        if (p.usesModel) ts.setModelOverride(p.id, currentModelValue(panel));
         if (p.custom) ts.setBaseUrlOverride(p.id, textOf(panel.baseInput));
     }
 

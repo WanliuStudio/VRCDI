@@ -46,6 +46,58 @@ public class TranslateProviderTest {
     }
 
     @Test
+    public void allChatProvidersSupportThinkingSwitchAndOthersDoNot() {
+        // 所有 OpenAI Chat Completions 协议的服务商都显示思考模式开关，具体参数由 ThinkingAdapter 按平台+模型适配
+        assertTrue(TranslateProvider.findMt("deepseek_mt").supportsThinking());
+        assertTrue(TranslateProvider.findMt("custom_mt").supportsThinking());
+        assertTrue(TranslateProvider.findMt("openai_mt").supportsThinking());
+        assertTrue(TranslateProvider.findMt("siliconflow_mt").supportsThinking());
+        assertTrue(TranslateProvider.findMt("dashscope_mt").supportsThinking());
+        assertTrue(TranslateProvider.findMt("zhipu_mt").supportsThinking());
+        assertTrue(TranslateProvider.findMt("moonshot_mt").supportsThinking());
+        assertTrue(TranslateProvider.findMt("volcengine_mt").supportsThinking());
+        assertTrue(TranslateProvider.findMt("groq_mt").supportsThinking());
+        assertTrue(TranslateProvider.findMt("gemini_mt").supportsThinking());
+        assertTrue(TranslateProvider.findMt("antdigital_mt").supportsThinking());
+        assertTrue(TranslateProvider.findMt("scnet_mt").supportsThinking());
+        assertTrue(TranslateProvider.findMt("opencode_mt").supportsThinking());
+        assertTrue(TranslateProvider.findMt("minimax_mt").supportsThinking());
+        // 非对话接口不显示：机器翻译接口与所有 ASR
+        assertFalse(TranslateProvider.findMt("msedge_mt").supportsThinking());
+        assertFalse(TranslateProvider.findMt("mymemory_mt").supportsThinking());
+        assertFalse(TranslateProvider.findMt("deepl_mt").supportsThinking());
+        assertFalse(TranslateProvider.findMt("azure_mt").supportsThinking());
+        assertFalse(TranslateProvider.findMt("baidu_mt").supportsThinking());
+        for (TranslateProvider p : TranslateProvider.ASR) {
+            assertFalse(p.id, p.supportsThinking());
+        }
+    }
+
+    @Test
+    public void newPlatformProvidersAreRegisteredWithHttpsEndpoints() {
+        TranslateProvider ant = TranslateProvider.findMt("antdigital_mt");
+        assertEquals("https://maas-api.antdigital.com/v1", ant.baseUrl);
+        assertEquals(TranslateProvider.PROTO_OPENAI_CHAT, ant.protocol);
+        assertTrue(ant.usesModel);
+        // 2026-12-27 用真实 Key 验证过的可用默认模型（DeepSeek V4.1 Flash）
+        assertEquals("deepseek-v4.1-flash-1214", ant.model);
+
+        TranslateProvider scnet = TranslateProvider.findMt("scnet_mt");
+        assertEquals("https://api.scnet.cn/api/llm/v1", scnet.baseUrl);
+        assertEquals(TranslateProvider.PROTO_OPENAI_CHAT, scnet.protocol);
+
+        TranslateProvider opencode = TranslateProvider.findMt("opencode_mt");
+        assertEquals("https://opencode.ai/inference/go/openai/v1", opencode.baseUrl);
+        assertEquals(TranslateProvider.PROTO_OPENAI_CHAT, opencode.protocol);
+
+        TranslateProvider minimax = TranslateProvider.findMt("minimax_mt");
+        assertEquals("https://api.minimaxi.com/v1", minimax.baseUrl);
+        assertEquals(TranslateProvider.PROTO_OPENAI_CHAT, minimax.protocol);
+        assertEquals("MiniMax-M4-Highspeed", minimax.model);
+        assertTrue(minimax.usesModel);
+    }
+
+    @Test
     public void protocolsMatchRole() {
         for (TranslateProvider p : TranslateProvider.ASR) {
             assertTrue(p.id,

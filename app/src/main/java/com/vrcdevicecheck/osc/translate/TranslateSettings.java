@@ -43,6 +43,7 @@ public class TranslateSettings {
     private static final String KEY_MT_PROVIDER = "translate_mt_provider";
     private static final String PREFIX_KEY = "translate_key_";
     private static final String PREFIX_MODEL = "translate_model_";
+    private static final String PREFIX_MODEL_CACHE = "translate_models_cache_";
     private static final String PREFIX_BASE = "translate_base_";
     /** 旧版只有一个 DeepSeek Key，首次启动迁移到 translate_key_deepseek */
     private static final String KEY_LEGACY_API_KEY = "translate_api_key";
@@ -53,6 +54,17 @@ public class TranslateSettings {
     private static final String KEY_MULTI_LANGS = "translate_multi_langs";
     private static final String KEY_MT_FALLBACK = "translate_fallback_mt_on";
     private static final String KEY_ASR_FALLBACK = "translate_fallback_asr_on";
+
+    // AI 思考模式与自定义提示词
+    private static final String KEY_THINKING_ON = "translate_thinking_on";
+    private static final String KEY_THINKING_EFFORT = "translate_thinking_effort";
+    private static final String KEY_PROMPT_FORWARD = "translate_prompt_forward";
+    private static final String KEY_PROMPT_REVERSE = "translate_prompt_reverse";
+
+    /** 思考强度可选值（通用四档，各平台不支持的档位会自动映射，见 ThinkingAdapter），顺序即界面顺序 */
+    public static final String[] THINKING_EFFORTS = ThinkingAdapter.EFFORTS;
+    /** 默认思考强度（对应各平台的 high：DeepSeek/GLM/Kimi 的默认推荐档，OpenAI/Gemini 的中间偏高档） */
+    public static final String DEFAULT_THINKING_EFFORT = ThinkingAdapter.DEFAULT_EFFORT;
 
     /** 触发方式：点按自动断句 */
     public static final int TRIGGER_AUTO = 0;
@@ -166,6 +178,18 @@ public class TranslateSettings {
     public void setModelOverride(String providerId, String value) {
         if (providerId == null || providerId.isEmpty()) return;
         sp.edit().putString(PREFIX_MODEL + providerId, value == null ? "" : value.trim()).apply();
+    }
+
+    /** 上次从服务商 /models 拉取并缓存的模型列表（空 = 没拉过，用内置清单） */
+    public List<String> getCachedModels(String providerId) {
+        if (providerId == null || providerId.isEmpty()) return new ArrayList<String>();
+        return ModelCatalog.decode(sp.getString(PREFIX_MODEL_CACHE + providerId, ""));
+    }
+
+    public void setCachedModels(String providerId, List<String> models) {
+        if (providerId == null || providerId.isEmpty()) return;
+        sp.edit().putString(PREFIX_MODEL_CACHE + providerId,
+                ModelCatalog.encode(models)).apply();
     }
 
     /** 某服务商的 Base URL 覆盖（仅自定义服务商使用） */
@@ -398,6 +422,47 @@ public class TranslateSettings {
 
     public void setPauseReportDuringTranslate(boolean value) {
         sp.edit().putBoolean(KEY_PAUSE_REPORT, value).apply();
+    }
+
+    // ---------------- 思考模式与自定义提示词 ----------------
+
+    /** AI 翻译是否开启思考模式；默认关（更快、更省） */
+    public boolean isThinkingEnabled() {
+        return sp.getBoolean(KEY_THINKING_ON, false);
+    }
+
+    public void setThinkingEnabled(boolean value) {
+        sp.edit().putBoolean(KEY_THINKING_ON, value).apply();
+    }
+
+    /** 思考强度：low / high / max，默认 high；非法值回落到 high */
+    public String getThinkingEffort() {
+        String value = sp.getString(KEY_THINKING_EFFORT, DEFAULT_THINKING_EFFORT);
+        return DeepSeekClient.normalizeThinkingEffort(value);
+    }
+
+    public void setThinkingEffort(String effort) {
+        sp.edit().putString(KEY_THINKING_EFFORT, DeepSeekClient.normalizeThinkingEffort(effort)).apply();
+    }
+
+    /** 自定义正向提示词；空字符串表示用内置默认提示词 */
+    public String getForwardPrompt() {
+        String value = sp.getString(KEY_PROMPT_FORWARD, "");
+        return value == null ? "" : value.trim();
+    }
+
+    public void setForwardPrompt(String value) {
+        sp.edit().putString(KEY_PROMPT_FORWARD, value == null ? "" : value.trim()).apply();
+    }
+
+    /** 自定义反向提示词；空字符串表示用内置默认提示词 */
+    public String getReversePrompt() {
+        String value = sp.getString(KEY_PROMPT_REVERSE, "");
+        return value == null ? "" : value.trim();
+    }
+
+    public void setReversePrompt(String value) {
+        sp.edit().putString(KEY_PROMPT_REVERSE, value == null ? "" : value.trim()).apply();
     }
 
     /** 反向监听（外放拾音）开关；默认关，重启后保持上次选择 */

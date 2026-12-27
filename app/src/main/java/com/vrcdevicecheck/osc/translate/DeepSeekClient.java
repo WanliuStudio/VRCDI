@@ -14,7 +14,12 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.Charset;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 云端 API 客户端（纯 HttpURLConnection，不引入第三方网络库）。
@@ -32,8 +37,18 @@ public final class DeepSeekClient {
 
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int READ_TIMEOUT_MS = 45000;
+    /** 开启思考模式后模型要先推理再回答，读超时放宽（DeepSeek 思考档位 max 时可能明显变慢） */
+    private static final int READ_TIMEOUT_THINKING_MS = 120000;
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final String USER_AGENT = "VRCDI-Android";
+    /** OpenCode Go 网关要求的会话标识（进程内稳定即可） */
+    private static final String OPENCODE_SESSION = "vrcdi-" + UUID.randomUUID();
+    /**
+     * 思考参数风格探测结果缓存：key = providerId|model，value = 生效的 ThinkingAdapter 风格。
+     * 只有第一个候选被 400 拒绝、换后面候选成功后才会写入，进程重启后重新探测。
+     */
+    private static final ConcurrentHashMap<String, Integer> THINKING_STYLE_CACHE =
+            new ConcurrentHashMap<String, Integer>();
 
     // 错误分类（上层按分类给多语言文案）
     public static final int ERR_NO_KEY = 0;
@@ -203,6 +218,22 @@ public final class DeepSeekClient {
     public static String translate(TranslateProvider p, String baseUrl, String model,
                                    String apiKey, String text,
                                    String srcCode, String dstCode, boolean forward) throws ApiException {
+        return translate(p, baseUrl, model, apiKey, text, srcCode, dstCode, forward,
+                false, null, null);
+    }
+
+    /**
+     * 带思考模式与自定义提示词的重载。
+     *
+     * @param thinkingEnabled 是否开启思考模式（默认关）。只对支持思考的服务商（DeepSeek / 自定义 OpenAI 兼容）生效
+     * @param thinkingEffort  思考强度 low / high / max（null 或非法值按 high）
+     * @param customPrompt    自定义系统提示词；空或 null 用内置默认提示词。支持 {source} / {target} 占位符
+     */
+    public static String translate(TranslateProvider p, String baseUrl, String model,
+                                   String apiKey, String text,
+                                   String srcCode, String dstCode, boolean forward,
+                                   boolean thinkingEnabled, String thinkingEffort,
+                                   String customPrompt) throws ApiException {
         if (text == null || text.trim().isEmpty()) {
             throw new ApiException(ERR_EMPTY, "empty input");
         }
@@ -219,30 +250,134 @@ public final class DeepSeekClient {
             case TranslateProvider.PROTO_BAIDU:
                 return translateBaidu(requireKey(apiKey), baseUrl, text, srcCode, dstCode);
             default:
-                return translateChat(p, baseUrl, model, requireKey(apiKey), text, srcCode, dstCode, forward);
+                return translateChat(p, baseUrl, model, requireKey(apiKey), text, srcCode, dstCode, forward,
+                        thinkingEnabled, thinkingEffort, customPrompt);
         }
     }
 
+    /**
+     * OpenAI Chat Completions 协议：按「服务商 + 模型」自动选思考参数风格。
+     * 静态判断的主选在第一个；如果服务端返回 400 参数错误（例如不认识 thinking 字段），
+     * 自动换候选列表里的下一种并记住（进程内），下次直接命中。
+     */
     private static String translateChat(TranslateProvider p, String baseUrl, String model,
                                         String key, String text,
-                                        String srcCode, String dstCode, boolean forward) throws ApiException {
+                                        String srcCode, String dstCode, boolean forward,
+                                        boolean thinkingEnabled, String thinkingEffort,
+                                        String customPrompt) throws ApiException {
         String base = normalizeBase(baseUrl);
         if (base.isEmpty()) {
             throw new ApiException(ERR_BAD_RESPONSE, "base url missing");
         }
-        String useModel = model == null ? "" : model.trim();
-        if (useModel.isEmpty()) useModel = p.model;
-        if (useModel.isEmpty()) {
+        final String useModel = model == null ? "" : model.trim();
+        String finalModel = useModel.isEmpty() ? p.model : useModel;
+        if (finalModel == null || finalModel.isEmpty()) {
             throw new ApiException(ERR_BAD_RESPONSE, "model missing");
         }
-        String url = base + "/chat/completions";
-        String system = buildSystemPrompt(srcCode, dstCode, forward);
+        final String modelId = finalModel;
+        final String url = base + "/chat/completions";
+        final String system = buildSystemPrompt(srcCode, dstCode, forward, customPrompt);
 
+        List<Integer> candidates = ThinkingAdapter.candidates(p, modelId);
+        String cacheKey = p.id + "|" + modelId;
+        Integer learned = THINKING_STYLE_CACHE.get(cacheKey);
+        int firstStyle = candidates.isEmpty() ? ThinkingAdapter.STYLE_NONE : candidates.get(0);
+        if (learned != null && candidates.size() > 1 && !learned.equals(firstStyle)) {
+            List<Integer> reordered = new ArrayList<Integer>(candidates.size());
+            reordered.add(learned);
+            for (Integer s : candidates) {
+                if (!s.equals(learned)) reordered.add(s);
+            }
+            candidates = reordered;
+        }
+        if (candidates.isEmpty()) candidates.add(ThinkingAdapter.STYLE_NONE);
+
+        ApiException lastError = null;
+        for (int i = 0; i < candidates.size(); i++) {
+            final int style = candidates.get(i);
+            final boolean last = (i == candidates.size() - 1);
+            final boolean slow = thinkingEnabled && style != ThinkingAdapter.STYLE_NONE;
+            try {
+                JSONObject reqBody;
+                try {
+                    reqBody = buildChatBody(modelId, system, text.trim(), thinkingEnabled, thinkingEffort, style);
+                } catch (JSONException je) {
+                    throw new ApiException(ERR_UNKNOWN, "build request: " + je.getMessage());
+                }
+                String respBody = postChat(url, key, p, reqBody, slow);
+                if (!Integer.valueOf(style).equals(Integer.valueOf(candidates.get(0)))) {
+                    THINKING_STYLE_CACHE.put(cacheKey, Integer.valueOf(style));
+                }
+                try {
+                    JSONObject json = new JSONObject(respBody);
+                    JSONArray choices = json.optJSONArray("choices");
+                    if (choices == null || choices.length() == 0) {
+                        throw new ApiException(ERR_BAD_RESPONSE, "no choices");
+                    }
+                    JSONObject message = choices.getJSONObject(0).optJSONObject("message");
+                    String content = message == null ? "" : message.optString("content", "");
+                    String cleaned = cleanTranslation(content);
+                    if (cleaned.isEmpty()) {
+                        throw new ApiException(ERR_EMPTY, "empty translation");
+                    }
+                    return cleaned;
+                } catch (JSONException e) {
+                    throw new ApiException(ERR_BAD_RESPONSE, "chat json: " + trimDetail(respBody));
+                }
+            } catch (ApiException e) {
+                lastError = e;
+                boolean paramError = (e.httpCode == 400 || e.httpCode == 422)
+                        && looksLikeUnsupportedParam(e.detail);
+                if (!last && paramError) {
+                    // 这个字段服务端不认，换下一种风格重试（会记住成功的那一种）
+                    continue;
+                }
+                throw e;
+            }
+        }
+        throw lastError != null ? lastError : new ApiException(ERR_UNKNOWN, "translate failed");
+    }
+
+    /** 构造请求体（含按风格生成的思考字段） */
+    static JSONObject buildChatBody(String modelId, String system, String text,
+                                    boolean thinkingEnabled, String thinkingEffort, int style)
+            throws JSONException {
+        JSONObject body = new JSONObject();
+        body.put("model", modelId);
+        ThinkingAdapter.Patch patch = ThinkingAdapter.patch(style, thinkingEnabled, thinkingEffort);
+        if (patch.thinkingType != null) {
+            JSONObject thinkingObj = new JSONObject();
+            thinkingObj.put("type", patch.thinkingType);
+            body.put("thinking", thinkingObj);
+        }
+        if (patch.enableThinking != null) body.put("enable_thinking", patch.enableThinking.booleanValue());
+        if (patch.reasoningEffort != null) body.put("reasoning_effort", patch.reasoningEffort);
+        body.put("stream", false);
+        // Kimi K3 / OpenAI 推理系等模型对 temperature 有固定要求，传了会 400，直接不传用模型默认值
+        if (!ThinkingAdapter.omitTemperature(modelId)) body.put("temperature", 0.2);
+
+        JSONArray messages = new JSONArray();
+        JSONObject sys = new JSONObject();
+        sys.put("role", "system");
+        sys.put("content", system);
+        messages.put(sys);
+        JSONObject user = new JSONObject();
+        user.put("role", "user");
+        user.put("content", text);
+        messages.put(user);
+        body.put("messages", messages);
+        return body;
+    }
+
+    /** 发一次 POST /chat/completions，非 200 抛 ApiException（带 httpCode 与响应详情） */
+    private static String postChat(String url, String key, TranslateProvider p,
+                                   JSONObject body, boolean longTimeout) throws ApiException {
         HttpURLConnection conn = null;
+        byte[] payload = body.toString().getBytes(UTF8);
         try {
             conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setReadTimeout(longTimeout ? READ_TIMEOUT_THINKING_MS : READ_TIMEOUT_MS);
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setUseCaches(false);
@@ -250,29 +385,10 @@ public final class DeepSeekClient {
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             conn.setRequestProperty("Accept", "application/json");
             conn.setRequestProperty("User-Agent", USER_AGENT);
-
-            JSONObject body = new JSONObject();
-            body.put("model", useModel);
-            if (p.thinkingOff) {
-                JSONObject thinking = new JSONObject();
-                thinking.put("type", "disabled");
-                body.put("thinking", thinking);
+            // OpenCode Go 网关要求客户端带稳定会话 ID，便于路由与提示词缓存
+            if (p != null && "opencode".equals(p.keyId)) {
+                conn.setRequestProperty("x-opencode-session", OPENCODE_SESSION);
             }
-            body.put("stream", false);
-            body.put("temperature", 0.2);
-
-            JSONArray messages = new JSONArray();
-            JSONObject sys = new JSONObject();
-            sys.put("role", "system");
-            sys.put("content", system);
-            messages.put(sys);
-            JSONObject user = new JSONObject();
-            user.put("role", "user");
-            user.put("content", text.trim());
-            messages.put(user);
-            body.put("messages", messages);
-
-            byte[] payload = body.toString().getBytes(UTF8);
             conn.setFixedLengthStreamingMode(payload.length);
             OutputStream out = conn.getOutputStream();
             out.write(payload);
@@ -284,30 +400,87 @@ public final class DeepSeekClient {
             if (code != HttpURLConnection.HTTP_OK) {
                 throw httpError(code, respBody, false);
             }
-            try {
-                JSONObject json = new JSONObject(respBody);
-                JSONArray choices = json.optJSONArray("choices");
-                if (choices == null || choices.length() == 0) {
-                    throw new ApiException(ERR_BAD_RESPONSE, "no choices");
-                }
-                JSONObject message = choices.getJSONObject(0).optJSONObject("message");
-                String content = message == null ? "" : message.optString("content", "");
-                String cleaned = cleanTranslation(content);
-                if (cleaned.isEmpty()) {
-                    throw new ApiException(ERR_EMPTY, "empty translation");
-                }
-                return cleaned;
-            } catch (JSONException e) {
-                throw new ApiException(ERR_BAD_RESPONSE, "chat json: " + trimDetail(respBody));
-            }
+            return respBody;
         } catch (ApiException e) {
             throw e;
         } catch (SocketTimeoutException e) {
             throw new ApiException(ERR_TIMEOUT, "translate timeout");
         } catch (IOException e) {
             throw new ApiException(ERR_NETWORK, e.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(e.getMessage())));
+        } catch (Throwable t) {
+            throw new ApiException(ERR_UNKNOWN, t.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(t.getMessage())));
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** 400 响应是否属于“不认识某个思考参数/取值”的情况（命中才值得换下一种风格重试） */
+    static boolean looksLikeUnsupportedParam(String detail) {
+        if (detail == null || detail.isEmpty()) return false;
+        String d = detail.toLowerCase(Locale.US);
+        return d.contains("thinking") || d.contains("reasoning") || d.contains("enable_thinking")
+                || d.contains("invalid parameter") || d.contains("invalid_param")
+                || d.contains("invalid value") || d.contains("unknown field")
+                || d.contains("extra fields") || d.contains("unrecognized")
+                || d.contains("unsupported") || d.contains("not support")
+                || d.contains("参数") || d.contains("不支持");
+    }
+
+    /**
+     * 获取服务商可用模型 ID 列表（GET {base}/models），用于设置页模型下拉的「刷新列表」。
+     * 兼容 OpenAI 风格 {"data":[{"id":"..."}]}、字符串数组与 {"models":[...]}；阻塞，子线程调用。
+     */
+    public static List<String> listModels(TranslateProvider p, String baseUrl, String apiKey) throws ApiException {
+        if (p == null) p = TranslateProvider.DEFAULT_MT;
+        String base = normalizeBase(baseUrl);
+        if (base.isEmpty()) throw new ApiException(ERR_BAD_RESPONSE, "base url missing");
+        String key = apiKey == null ? "" : apiKey.trim();
+        if (key.isEmpty() && !p.keyOptional) throw new ApiException(ERR_NO_KEY, "no key");
+        String url = base + "/models";
+        HttpURLConnection conn = null;
+        String respBody = "";
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setRequestMethod("GET");
+            conn.setUseCaches(false);
+            if (!key.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + key);
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", USER_AGENT);
+            if ("opencode".equals(p.keyId)) conn.setRequestProperty("x-opencode-session", OPENCODE_SESSION);
+
+            int code = conn.getResponseCode();
+            respBody = readBody(conn, code);
+            if (code != HttpURLConnection.HTTP_OK) throw httpError(code, respBody, false);
+            JSONObject json = new JSONObject(respBody);
+            JSONArray data = json.optJSONArray("data");
+            if (data == null) data = json.optJSONArray("models");
+            LinkedHashSet<String> ids = new LinkedHashSet<String>();
+            if (data != null) {
+                for (int i = 0; i < data.length(); i++) {
+                    Object item = data.opt(i);
+                    String id = null;
+                    if (item instanceof JSONObject) {
+                        JSONObject m = (JSONObject) item;
+                        id = m.optString("id", "");
+                        if (id == null || id.trim().isEmpty()) id = m.optString("model", "");
+                        if (id == null || id.trim().isEmpty()) id = m.optString("name", "");
+                    } else if (item instanceof String) {
+                        id = (String) item;
+                    }
+                    if (id != null && !id.trim().isEmpty()) ids.add(id.trim());
+                }
+            }
+            return new ArrayList<String>(ids);
+        } catch (ApiException e) {
+            throw e;
+        } catch (SocketTimeoutException e) {
+            throw new ApiException(ERR_TIMEOUT, "models timeout");
+        } catch (IOException e) {
+            throw new ApiException(ERR_NETWORK, e.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(e.getMessage())));
         } catch (JSONException e) {
-            throw new ApiException(ERR_UNKNOWN, "build request: " + e.getMessage());
+            throw new ApiException(ERR_BAD_RESPONSE, "models json: " + trimDetail(respBody));
         } catch (Throwable t) {
             throw new ApiException(ERR_UNKNOWN, t.getClass().getSimpleName() + ": " + trimDetail(String.valueOf(t.getMessage())));
         } finally {
@@ -879,29 +1052,77 @@ public final class DeepSeekClient {
 
     // ==================== 提示词与后处理 ====================
 
+    /** 自定义提示词里的占位符：{source} 源语言名，{target} 目标语言名 */
+    public static final String PROMPT_SOURCE_PLACEHOLDER = "{source}";
+    public static final String PROMPT_TARGET_PLACEHOLDER = "{target}";
+
+    /**
+     * 内置正向提示词（我说的话 → 外语，发到 Chatbox）。
+     * 这是用真实 DeepSeek API 多轮实测挑出来的版本：口语化、网络梗意译、容忍语音识别错字、限一行 110 字符。
+     * 设置页会把这段原文展示给用户直接改；改完存为自定义提示词。
+     */
+    public static final String DEFAULT_FORWARD_PROMPT =
+            "You are the live interpreter for a VRChat player chatting with players from around the world. "
+                    + "Translate the player's message into {target} for the in-game chatbox.\n\n"
+                    + "About the input:\n"
+                    + "- It is speech-to-text of casual spoken chat. It may contain homophone errors, wrong characters, missing punctuation or dropped words. "
+                    + "Translate what the speaker clearly meant, not the broken characters.\n"
+                    + "- If the message is already in {target}, just fix obvious capitalization and punctuation, or leave it as is. "
+                    + "Never answer the message or continue the conversation.\n\n"
+                    + "How to translate:\n"
+                    + "- Write like a native {target} player in a game lobby: casual, natural, contractions, no textbook grammar.\n"
+                    + "- Match the speaker's tone and intent - jokes, teasing, sarcasm, annoyance, excitement. Sarcasm must still sound sarcastic in {target}.\n"
+                    + "- Turn slang, memes and gaming expressions into the closest natural {target} equivalent "
+                    + "(e.g. 笑死我了 -> lmao, 破防了 -> I'm tilted, 卡关 -> stuck on a level, 社恐 -> socially awkward, 下饭 -> trash). "
+                    + "Never translate slang literally.\n"
+                    + "- Do not add anything that is not in the original: no extra laughter, no extra particles, no emoji, no commentary.\n"
+                    + "- Keep usernames, game titles, world names, acronyms (VRC, PC, FPS, Discord...) and English words the speaker used unchanged.\n\n"
+                    + "Output rules:\n"
+                    + "- Output only the translated text, in first person, as the player speaking.\n"
+                    + "- One single line, under 110 characters so it fits VRChat's chatbox. If it is too long, say it tighter rather than dropping the meaning.\n"
+                    + "- No quotes, no notes, no prefixes, no emoji.";
+
+    /** 内置反向提示词（游戏里别人的语音 → 我的语言，显示在手机悬浮窗） */
+    public static final String DEFAULT_REVERSE_PROMPT =
+            "You are the live interpreter for a Chinese VRChat player listening to other players in a game lobby. "
+                    + "The input is speech-to-text of their voice chat and may contain recognition errors, slang and missing punctuation. "
+                    + "Translate what they meant into {target}, the way a native {target} speaker would actually say it in a game lobby.\n\n"
+                    + "How to translate:\n"
+                    + "- Natural, casual spoken {target}, like young players really talk - not written or formal {target}.\n"
+                    + "- Turn the speaker's slang, memes and gaming terms into the closest natural {target} equivalent "
+                    + "(e.g. lmao -> 笑死, that was insane -> 太秀了, I'm lagging -> 我卡了). Never translate slang literally.\n"
+                    + "- Keep usernames, game titles, world names, acronyms and English words they used unchanged.\n"
+                    + "- If the input is already in {target}, just fix obvious punctuation, or leave it as is; do not answer it.\n\n"
+                    + "Output rules:\n"
+                    + "- Output only the translation, in first person.\n"
+                    + "- One single line, under 110 characters, so the player can read it at a glance.\n"
+                    + "- No quotes, no notes, no prefixes, no emoji.";
+
     public static String buildSystemPrompt(String srcCode, String dstCode, boolean forward) {
+        return buildSystemPrompt(srcCode, dstCode, forward, "");
+    }
+
+    /**
+     * 组装系统提示词：customPrompt 非空就用自定义的，否则用内置模板；两者都支持 {source} / {target} 占位符。
+     */
+    public static String buildSystemPrompt(String srcCode, String dstCode, boolean forward, String customPrompt) {
         String target = TranslateSettings.promptLanguageName(dstCode);
-        StringBuilder sb = new StringBuilder();
-        if (forward) {
-            sb.append("You are a real-time translation engine for VRChat chat. ")
-                    .append("Translate the user's message into ").append(target).append(".\n");
-        } else {
-            sb.append("You are a real-time translation engine for VRChat game voice chat captured by a phone microphone. ")
-                    .append("The input is an automatic speech recognition transcript and may contain errors or missing words. ")
-                    .append("Translate the user's message into ").append(target).append(".\n");
-        }
-        if (srcCode != null && !srcCode.isEmpty() && !"auto".equals(srcCode)) {
-            sb.append("The speaker's language is likely ")
-                    .append(TranslateSettings.promptLanguageName(srcCode)).append(".\n");
-        }
-        sb.append("Rules:\n")
-                .append("- Output ONLY the translation, with no quotes, no explanations, no emoji, no extra line breaks.\n")
-                .append("- Keep it natural and conversational, suitable for spoken chat.\n")
-                .append("- Prefer keeping the translation under 110 characters, because it will be shown in a VRChat chatbox.\n")
-                .append("- Keep names, user IDs, world names and gaming terms as they are.\n")
-                .append("- If the message is already in ").append(target)
-                .append(", return it lightly cleaned up; do not answer or continue the conversation.");
-        return sb.toString();
+        String template = forward ? DEFAULT_FORWARD_PROMPT : DEFAULT_REVERSE_PROMPT;
+        String custom = customPrompt == null ? "" : customPrompt.trim();
+        if (!custom.isEmpty()) template = custom;
+        return template.replace(PROMPT_TARGET_PLACEHOLDER, target)
+                .replace(PROMPT_SOURCE_PLACEHOLDER, promptSourceName(srcCode));
+    }
+
+    /** {source} 占位符的取值：指定了源语言就用语言名，自动检测就说 the speaker's language */
+    public static String promptSourceName(String srcCode) {
+        if (srcCode == null || srcCode.isEmpty() || "auto".equals(srcCode)) return "the speaker's language";
+        return TranslateSettings.promptLanguageName(srcCode);
+    }
+
+    /** 思考强度只接受 low / medium / high / max，其它值按默认 high；各平台的映射见 ThinkingAdapter */
+    public static String normalizeThinkingEffort(String effort) {
+        return ThinkingAdapter.normalizeEffort(effort);
     }
 
     /** 清掉模型偶尔带出来的引号、代码块、前缀、多余空白 */

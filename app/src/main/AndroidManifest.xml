@@ -150,6 +150,12 @@
             android:exported="false"
             android:label="@string/translate_title" />
 
+        <!-- 自定义翻译提示词：从翻译设置页最底部进入的独立页面，避免误改 -->
+        <activity
+            android:name=".PromptSettingsActivity"
+            android:exported="false"
+            android:label="@string/translate_prompt_page_title" />
+
         <!-- 应用内更新：把下载好的 APK 以 content:// 交给系统安装器 -->
         <provider
             android:name=".update.ApkProvider"
